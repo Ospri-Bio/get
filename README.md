@@ -43,12 +43,12 @@ A brand-new machine can't read a private repo until it has signed in to GitHub. 
 The address is a redirect to the raw files in this repo, so a change pushed here goes live within about five minutes. Nothing else needs hosting. One-time setup in the Cloudflare dashboard for `ospribrain.com`:
 
 1. **DNS → Records → Add record.** Type `AAAA`, name `get`, IPv6 address `100::`, Proxy status **Proxied** (orange cloud). The address is a placeholder that Cloudflare documents for records that exist only to carry rules.
-2. **Rules → Redirect Rules → Create rule** (single redirect). Make two:
+2. **Rules → Redirect Rules → Create rule** (single redirect), using the **Wildcard pattern** match type. Make two:
 
-   | Rule name | When incoming requests match | Then: static URL | Status |
+   | Rule name | Request URL | Then: static URL | Status |
    |---|---|---|---|
-   | get: mac and linux | Hostname equals `get.ospribrain.com` **and** URI Path equals `/` | `https://raw.githubusercontent.com/Ospri-Bio/get/main/get.sh` | 302 |
-   | get: windows | Hostname equals `get.ospribrain.com` **and** URI Path equals `/win` | `https://raw.githubusercontent.com/Ospri-Bio/get/main/get.ps1` | 302 |
+   | get: mac and linux | `https://get.ospribrain.com/` | `https://raw.githubusercontent.com/Ospri-Bio/get/main/get.sh` | 302 |
+   | get: windows | `https://get.ospribrain.com/win` | `https://raw.githubusercontent.com/Ospri-Bio/get/main/get.ps1` | 302 |
 
 3. Check it: `curl -fsSL https://get.ospribrain.com | head -3` should print the first lines of `get.sh`.
 
