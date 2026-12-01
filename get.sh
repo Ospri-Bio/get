@@ -29,6 +29,39 @@ main() {
 
   case "$(uname -s)" in Darwin|Linux) ;; *) die "This is for macOS and Linux. On Windows run: irm https://get.ospribrain.com/win | iex";; esac
 
+  # Before anything is installed: check what the machine can tell us, then ask about the rest.
+  step "Before we start"
+  local g=$'\033[32m' y=$'\033[33m'; [ -t 1 ] || { g=""; y=""; }
+  good() { printf '  %s✓%s %s\n' "$g" "$z" "$*"; }
+  miss() { printf '  %s!%s %s\n' "$y" "$z" "$*"; problems=$((problems+1)); }
+  local problems=0 gb
+  gb="$(df -Pk "$HOME" | awk 'NR==2 {print int($4/1024/1024)}')"
+  if [ "$gb" -ge 25 ]; then good "Free disk space: ${gb} GB"; else miss "Only ${gb} GB free; setup needs about 25 GB. Free some space first."; fi
+  if curl -fsS -o /dev/null --max-time 8 https://github.com; then good "Internet reaches GitHub"; else miss "Can't reach github.com. Check the connection or VPN."; fi
+  if [ "$(id -u)" -eq 0 ] || id -Gn | tr ' ' '\n' | grep -qxE 'admin|sudo|wheel' || sudo -n true 2>/dev/null; then good "This account can install software"
+  else miss "This account can't install software. Ask IT to make it an administrator."; fi
+  if [ -n "$tty" ]; then
+    local q ans
+    for q in "A GitHub account in the Ospri-Bio organisation" \
+             "Your OSPRI AWS sign-in (ospri.awsapps.com), if you work on Brain" \
+             "Your computer password, for installing tools" \
+             "About 45 minutes and a steady connection"; do
+      read -r -p "  Do you have: $q? [y/n] " ans </dev/tty
+      if [[ "$ans" =~ ^[Yy] ]]; then good "$q"; continue; fi
+      case "$q" in
+        "A GitHub"*) miss "Make a free account at github.com/signup, then ask an Ospri-Bio admin to invite you.";;
+        "Your OSPRI AWS"*) miss "Ask an OSPRI admin to add you in AWS IAM Identity Center. You can skip Brain for now and add it later.";;
+        "Your computer password"*) miss "Installing tools needs your computer password (an administrator account).";;
+        *) miss "Best done when you have time: the downloads are large.";;
+      esac
+    done
+    if [ $problems -gt 0 ]; then
+      read -r -p "  Carry on anyway? [y/N] " ans </dev/tty
+      [[ "$ans" =~ ^[Yy] ]] || die "Stopped. Run the same line again when you're ready."
+    fi
+  fi
+  export OSPRI_PREFLIGHT_DONE=1
+
   brew_env() {
     for x in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew "$HOME/.linuxbrew/bin/brew"; do
       [ -x "$x" ] && { eval "$("$x" shellenv)"; return 0; }

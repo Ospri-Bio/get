@@ -19,6 +19,25 @@
   Write-Host "`nOSPRI  developer setup" -ForegroundColor Cyan
   Note 'Gets this machine ready to work on OSPRI code. Safe to run again.'
 
+  Step 'Before we start'
+  $problems = 0
+  $gb = [math]::Floor((Get-PSDrive -Name ($HOME.Substring(0, 1))).Free / 1GB)
+  if ($gb -ge 25) { Write-Host "  [ok] Free disk space: $gb GB" -ForegroundColor Green } else { Write-Host "  [!]  Only $gb GB free; setup needs about 25 GB." -ForegroundColor Yellow; $problems++ }
+  try { Invoke-WebRequest https://github.com -UseBasicParsing -TimeoutSec 8 | Out-Null; Write-Host '  [ok] Internet reaches GitHub' -ForegroundColor Green }
+  catch { Write-Host "  [!]  Can't reach github.com. Check the connection or VPN." -ForegroundColor Yellow; $problems++ }
+  $hints = [ordered]@{
+    'A GitHub account in the Ospri-Bio organisation' = 'Make a free account at github.com/signup, then ask an Ospri-Bio admin to invite you.'
+    'Your OSPRI AWS sign-in (ospri.awsapps.com), if you work on Brain' = 'Ask an OSPRI admin to add you in AWS IAM Identity Center. You can skip Brain for now.'
+    'An administrator account on this PC, for installing tools' = 'Ask IT to make your account an administrator.'
+    'About 45 minutes and a steady connection' = 'Best done when you have time: the downloads are large.'
+  }
+  foreach ($q in $hints.Keys) {
+    if ((Read-Host "  Do you have: $q? [y/n]") -match '^[Yy]') { Write-Host "  [ok] $q" -ForegroundColor Green }
+    else { Write-Host "  [!]  $($hints[$q])" -ForegroundColor Yellow; $problems++ }
+  }
+  if ($problems -gt 0 -and (Read-Host '  Carry on anyway? [y/N]') -notmatch '^[Yy]') { Die "Stopped. Run the same line again when you're ready." }
+  $env:OSPRI_PREFLIGHT_DONE = '1'
+
   Step 'Git and the GitHub CLI'
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Die 'winget is missing. Install "App Installer" from the Microsoft Store, then run this again.' }
   foreach ($pkg in 'Git.Git', 'GitHub.cli') {
