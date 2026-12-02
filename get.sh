@@ -13,137 +13,140 @@
 # (Ospri-Bio/ospri-dev-setup) and hands over to it. Read it before you run it.
 
 # ---- OSPRI logo (same file as logo.sh in the kit) ----
-# OSPRI logo for the terminal. Drawn from the real logo (ospribio.com/brand/ospri-logo-primary.png),
-# two pixels per character cell, edges smoothed into the terminal's own background colour.
+# OSPRI look for the terminal: the logo, a dot progress row, a dot spinner and the finish mark.
+# The logo is traced from the real artwork (ospribio.com/brand/ospri-logo-primary.png). The ring's
+# dots are round characters placed where the logo's dots are, and the letters are dots sampled
+# from the real letterforms.
+# Nothing is blended or blurred, and only the ink is painted, so see-through themes stay clean.
 
-# Ask the terminal for its background colour (OSC 11). Prints "r g b" (0-255) or nothing.
-term_bg() {
-  [ -t 1 ] && (: </dev/tty) 2>/dev/null || return 1
+# Light or dark: ask the terminal (OSC 11), then COLORFGBG, then macOS appearance; dark if unsure.
+ospri_theme() {
   local old reply=""
-  old="$(stty -g </dev/tty 2>/dev/null)" || return 1
-  stty raw -echo min 0 time 3 </dev/tty 2>/dev/null
-  # shellcheck disable=SC1003
-  printf '\033]11;?\033\\' >/dev/tty
-  IFS= read -r -d $'\\' reply </dev/tty 2>/dev/null || IFS= read -r -d $'\a' reply </dev/tty 2>/dev/null
-  stty "$old" </dev/tty 2>/dev/null
-  # reply looks like ESC ] 11 ; rgb:RRRR/GGGG/BBBB ESC
-  [[ "$reply" =~ rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+) ]] || return 1
-  printf '%d %d %d\n' "$(( 16#${BASH_REMATCH[1]:0:2} ))" "$(( 16#${BASH_REMATCH[2]:0:2} ))" "$(( 16#${BASH_REMATCH[3]:0:2} ))"
-}
-
-# Light or dark: the terminal's answer first, then COLORFGBG, then macOS appearance; dark if unsure.
-OSPRI_BG=""
-detect_theme() {
-  OSPRI_BG="$(term_bg 2>/dev/null)"
-  if [ -n "$OSPRI_BG" ]; then
-    # shellcheck disable=SC2086
-    set -- $OSPRI_BG
-    [ $(( ($1*299 + $2*587 + $3*114) / 1000 )) -gt 140 ] && echo light || echo dark
+  if [ -t 1 ] && (: </dev/tty) 2>/dev/null && old="$(stty -g </dev/tty 2>/dev/null)"; then
+    stty raw -echo min 0 time 2 </dev/tty 2>/dev/null
+    # shellcheck disable=SC1003
+    printf '\033]11;?\033\\' >/dev/tty
+    IFS= read -r -d $'\\' reply </dev/tty 2>/dev/null || IFS= read -r -d $'\a' reply </dev/tty 2>/dev/null
+    stty "$old" </dev/tty 2>/dev/null
+  fi
+  if [[ "$reply" =~ rgb:([0-9a-fA-F]{2})[0-9a-fA-F]*/([0-9a-fA-F]{2})[0-9a-fA-F]*/([0-9a-fA-F]{2}) ]]; then
+    [ $(( (16#${BASH_REMATCH[1]}*299 + 16#${BASH_REMATCH[2]}*587 + 16#${BASH_REMATCH[3]}*114) / 1000 )) -gt 140 ] && echo light || echo dark
   elif [ -n "${COLORFGBG:-}" ]; then
     case "${COLORFGBG##*;}" in 7|15) echo light;; *) echo dark;; esac
-  elif [ "$(uname -s)" = Darwin ] && ! defaults read -g AppleInterfaceStyle >/dev/null 2>&1; then
-    echo light
+  elif [ "$(uname -s)" = Darwin ] && ! defaults read -g AppleInterfaceStyle >/dev/null 2>&1; then echo light
+  else echo dark; fi
+}
+ospri_truecolor() {
+  case "${COLORTERM:-}" in truecolor|24bit) return 0;; esac
+  case "${TERM_PROGRAM:-}" in Apple_Terminal|iTerm.app|WezTerm|vscode|ghostty) return 0;; esac
+  return 1
+}
+# Brand colours, set once: O_INK (letters, dots), O_PUR (purple dots), O_GRY (grey dots), O_LAV (accent), O_DIM, O_0.
+ospri_colours() {
+  [ -n "${O_SET:-}" ] && return; O_SET=1
+  if [ ! -t 1 ] || [ -n "${NO_COLOR:-}" ]; then O_INK=""; O_PUR=""; O_GRY=""; O_LAV=""; O_DIM=""; O_0=""; O_THEME=dark; return; fi
+  O_THEME="$(ospri_theme)"; O_0=$'\033[0m'; O_DIM=$'\033[2m'
+  local ink pur gry lav
+  if ospri_truecolor; then
+    if [ "$O_THEME" = light ]; then ink="35;31;32" pur="92;75;121" gry="110;110;116" lav="92;75;121"
+    else ink="240;238;246" pur="160;136;214" gry="150;148;162" lav="156;145;181"; fi
+    O_INK=$'\033[38;2;'"${ink}m"; O_PUR=$'\033[38;2;'"${pur}m"; O_GRY=$'\033[38;2;'"${gry}m"; O_LAV=$'\033[38;2;'"${lav}m"
+    O_RGB="$ink $pur $gry"; O_MODE=2
   else
-    echo dark
+    if [ "$O_THEME" = light ]; then O_RGB="235 60 243"; else O_RGB="255 140 246"; fi
+    set -- $O_RGB
+    O_INK=$'\033[38;5;'"$1m"; O_PUR=$'\033[38;5;'"$2m"; O_GRY=$'\033[38;5;'"$3m"; O_LAV=$'\033[38;5;103m'; O_MODE=5
   fi
 }
 
-ospri_logo() {
-  local cols theme bg truecolor=0 art
-  cols="$(tput cols 2>/dev/null || echo "${COLUMNS:-80}")"
-  theme="$(detect_theme)"
-  bg="$OSPRI_BG"; [ -n "$bg" ] || { [ "$theme" = light ] && bg="251 250 247" || bg="30 30 34"; }
-  case "${COLORTERM:-}" in truecolor|24bit) truecolor=1;; esac
-  [ "${TERM_PROGRAM:-}" = iTerm.app ] || [ "${TERM_PROGRAM:-}" = WezTerm ] || [ "${TERM_PROGRAM:-}" = vscode ] && truecolor=1
-  if [ "$cols" -ge 102 ]; then art="$OSPRI_ART_100"; elif [ "$cols" -ge 80 ]; then art="$OSPRI_ART_76"; else
-    printf '\n  \033[1mOSPRI\033[0m  developer tools\n\n'; return; fi
-  printf '\n'
-  printf '%s\n' "$art" | awk -v theme="$theme" -v bg="$bg" -v tc="$truecolor" '
-    function hex(h,  i,v,c){ v=0; for(i=1;i<=length(h);i++){ c=index("0123456789abcdef", tolower(substr(h,i,1)))-1; v=v*16+c } return v }
-    function cube(v){ return v<48?0:(v<115?1:int((v-35)/40)) }
-    function code(r,g,b,  ri,gi,bi){                     # 256-colour fallback
-      if (tc) return "2;" r ";" g ";" b
-      ri=cube(r); gi=cube(g); bi=cube(b); return "5;" (16+36*ri+6*gi+bi) }
-    function px(ch,  o,k,l,a,r,g,b){                     # one encoded pixel -> "r;g;b" or ""
-      if (ch=="." || ch=="") return ""
-      o=index(alpha, ch)-1; k=int(o/10)+1; l=o%10; a=l/9*1.25; if (a>1) a=1
-      r=int(BR+(IR[k]-BR)*a); g=int(BG+(IG[k]-BG)*a); b=int(BB+(IB[k]-BB)*a)
-      return r ";" g ";" b }
-    function c(s,  p){ split(s,p,";"); return code(p[1],p[2],p[3]) }
-    BEGIN {
-      alpha="abcdefghijklmnopqrstuvwxyz{|}~"
-      split(bg, B, " "); BR=B[1]; BG=B[2]; BB=B[3]
-      if (theme=="light") { split("35 92 119",IR," "); split("31 75 119",IG," "); split("32 121 122",IB," ") }
-      else                { split("237 154 142",IR," "); split("234 134 140",IG," "); split("244 200 153",IB," ") }
-    }
-    { rows[NR]=$0 }
-    END {
-      for (y=1; y<=NR; y+=2) {
-        top=rows[y]; bot=(y+1<=NR)?rows[y+1]:""; n=length(top); if (length(bot)>n) n=length(bot)
-        line="  "
-        for (x=1; x<=n; x++) {
-          t=px(substr(top,x,1)); b=px(substr(bot,x,1))
-          if (t=="" && b=="") line=line " "
-          else if (t!="" && b!="") line=line "\033[38;" c(t) "m\033[48;" c(b) "m▀\033[0m"
-          else if (t!="") line=line "\033[38;" c(t) "m▀\033[0m"
-          else line=line "\033[38;" c(b) "m▄\033[0m"
-        }
-        print line
+# Draws logo data with awk (byte-safe on the old bash that ships with macOS).
+# _ospri_draw ART [max-columns]
+_ospri_draw() {
+  printf '%s\n' "$1" | awk -F '\t' -v mode="${O_MODE:-2}" -v rgb="${O_RGB:-}" -v plain="$([ -n "${O_0:-}" ] && echo 0 || echo 1)" -v maxc="${2:-0}" '
+    BEGIN { split(rgb, C, " ") }
+    function fg(c) { if (plain || c<1) return ""; return "\033[38;" (mode==2 ? "2;" : "5;") C[c] "m" }
+    {
+      g=$1; k=$2; n=length(g); if (maxc && n>maxc) n=maxc; line="  "; cur=""
+      for (i=1; i<=n; i++) {
+        ch=substr(g,i,1)
+        if (ch==".") { line=line " "; continue }
+        f=fg(substr(k,i,1)+0); if (f!=cur) { cur=f; line=line cur }
+        line=line (ch=="L" ? "⬤" : ch=="M" ? "●" : "•")
       }
+      for (i=n+1; i<=maxc; i++) line=line " "
+      print line (plain ? "" : "\033[0m")
     }'
 }
+ospri_cols() {
+  local c; c="$(stty size </dev/tty 2>/dev/null | awk '{print $2}')"
+  [ -n "$c" ] && [ "$c" -gt 0 ] 2>/dev/null || c="$(tput cols 2>/dev/null || echo "${COLUMNS:-80}")"
+  echo "$c"
+}
 
-# Pixel rows: '.' is empty; otherwise a letter = colour (black, purple, grey) x coverage 1-9.
-OSPRI_ART_100='.................x|
-..............fidvx
-......w.......ijg
-.....v~w...db.cfb...db
-......v...hjjc....bhjic
-.....qq..cjjjg.fgbdjjjf.orm............bdddb...........bddcb......ddddddcb......bdddddddcb......dd
-....nttm..ijjebjjebjjjc.stq..........eijjjjjhc.......bgjjjjjhd...bjjjjjjjjie....djjjjjjjjjhc....ij
-.....qq...bfddcfhb.cfd..ormvz.......gjieccdfjje.....bijgddegjje..bjieeeeegjjg...djheeeeeehjjc...ij
-........bfe..fd....gebgd...v{......hje......bgje....fje.....bgb..bjh......bhjd..djf.......dji...ij
-.....cdbejjb.......cbgji..........fjd.........gjc...ii...........bjh.......cjg..djf........gjc..ij
-....cjjicig..........dif.cc......bjg..........big...ijb..........bjh........ii..djf........ejd..ij
-..v.fjjjcb..............ejjf.....djc...........fjb..fjg..........bjh........ji..djf........fjc..ij
-..~wcjjibie...........ccijji.....fi............cjc..bijifdb......bjh.......djf..djf.......cji...ij
-..v..ceb.b............gfgjjg.....gi............cjd...bfjjjjhe....bjh......dijc..djfbbbbbcejjd...ij
-...rsl.efb.............bbee......gi............cjd......dfhjjib..bjiffffgijjd...djjjjjjjjjhc....ij
-..mttnbjje............cji..lm....ejb...........ejb.........bgjh..bjjjjjjjifb....djheeeeijd......ij
-...op..ghbdb..........djjb.ttn...cjf...........hi............hjc.bjhbbbb........djf....cjib.....ij
-......dfb.ge...........dc..ttn....gjc.........eje............fjc.bjh............djf.....ejh.....ij
-.....ejji...........icbeb..ll.....biic.......ejg....hd.......hjb.bjh............djf......gjf....ij
-.....gjjjbcif.b.....ecijib..x......cijfb...cgjhb...cijgc...bfjg..bjh............djf......bijd...ij
-.....cjjh.fjj.id.cjh.ejjjd..}w......bgjjiijjjf......bgjjiiijjg...bjh............djf.......cjib..ij
-......bc..bfd.cc.djjbcjjib............beggfdb.........beghgfd....bgf............cgd........dge..fg
-.............ejjf.ed..ceb
-......zx.qtm.hjjj...mn
-......yw.tto.fjjh..lttn
-.........mo...eeb...stm
-..................xx.l
-..................zy'
-OSPRI_ART_76='...........c.zx
-..........cjf
-....yx..bbbgc..b
-....v..cjib...fjh
-...ntn.ejjdfjbhjj.ptl.......beghgd.......cfggeb...ggggggeb...eggggggd....gc
-...msm.bffdehbcgd.orlx.....diifefiic....fjgefiid..ihfffgiic..giffffgjhb..ie
-......bgb.g...dfdf...z....cje.....fic..cjd....ec..ie....bhh..gh.....big..ie
-...bgeejd......bgjb.......ie.......gh..ej.........ie.....djb.gh......fi..ie
-...fjjcc........bccig....di........bjc.cjd........ie.....cjc.gh......fi..ie
-.yydjich.........dgjjc...gf.........he..gjgec.....ie.....fi..gh.....bif..ie
-..lmcbb..........edjh....ge.........ge...dhjjie...ifbbbcfje..gieeeefihb..ie
-..rt.gjb.........eg......fg.........he......cgjf..ijjjjjid...gihhhiid....ie
-..no.egbd........hj.otm..dib.......cjb........fj..ifcccb.....gh...cje....ie
-....dgdbd......c..b.nrm...hf.......hg..bb.....dj..ie.........gh....fjc...ie
-....iji.ed.....gchg.......bigb...chhb..fid....hh..ie.........gh.....hi...ie
-....gjg.jhdf.dhbfjjc.{w....bhjhghjgb...bgjiggiib..ie.........gh.....big..ie
-.....b..cccebfjccih..........bdedb.......bdeed....dc.........cd......ceb.dc
-....vw.om.ijh.b
-....wyltq.ijg..rs
-.......nl.bdb..pq
-.............v|
-..............v'
+# The logo. Windows narrower than the logo get one clean line instead.
+ospri_logo() {
+  ospri_colours
+  if [ "$(ospri_cols)" -ge 76 ]; then _ospri_draw "$OSPRI_LOGO"; printf '  %sdeveloper tools%s\n' "$O_LAV" "$O_0"
+  else printf '\n  %s⬤%s●%s•%s  %sOSPRI%s  developer tools\n\n' "$O_INK" "$O_PUR" "$O_GRY" "$O_0" "$O_INK" "$O_0"; fi
+}
+
+# Progress as dots: dot_progress 3 9  ->  ● ● ● ○ ○ ○ ○ ○ ○
+dot_progress() {
+  ospri_colours
+  local i s=""; for ((i=1; i<=$2; i++)); do
+    if [ "$i" -le "$1" ]; then s="$s${O_LAV}●"; else s="$s${O_DIM}○${O_0}"; fi
+    [ "$i" -lt "$2" ] && s="$s "
+  done
+  printf '%s%s' "$s" "$O_0"
+}
+
+# dot_spin "title" command args...   Runs the command quietly behind a turning ring of dots.
+# Output goes to $DOT_LOG (a file); returns the command's exit code.
+dot_spin() {
+  ospri_colours
+  local title="$1"; shift
+  if [ ! -t 1 ]; then printf '  %s\n' "$title"; "$@" >"$DOT_LOG" 2>&1; return; fi
+  "$@" >"$DOT_LOG" 2>&1 </dev/null & local pid=$!
+  local frames=("⬤●•··" "·⬤●•·" "··⬤●•" "•··⬤●" "●•··⬤") i=0 t0=$SECONDS f a b c d e
+  printf '\033[?25l'
+  while kill -0 "$pid" 2>/dev/null; do
+    f="${frames[i%5]}"; a="${f:0:1}" b="${f:1:1}" c="${f:2:1}" d="${f:3:1}" e="${f:4:1}"
+    printf '\r  %s%s%s%s%s%s%s%s  %s %s(%ss)%s\033[K' "$O_LAV" "$a" "$b" "$c" "$d" "$e" "$O_0" "" "$title" "$O_DIM" "$((SECONDS-t0))" "$O_0"
+    i=$((i+1)); sleep 0.12
+  done
+  wait "$pid"; local rc=$?
+  printf '\r\033[K\033[?25h'
+  return $rc
+}
+
+# The finish: the ring, with lines of text beside it.  ospri_finish "line" "line" ...
+ospri_finish() {
+  ospri_colours
+  local ring=() l lines=("$@") i n
+  while IFS= read -r l; do ring+=("$l"); done < <(OSPRI_RING_ONLY=1 ospri_ring)
+  n=${#ring[@]}; local off=$(( (n - ${#lines[@]}) / 2 )); [ $off -lt 0 ] && off=0
+  printf '\n'
+  for ((i=0; i<n || i-off<${#lines[@]}; i++)); do
+    local t=""; [ $((i-off)) -ge 0 ] && [ $((i-off)) -lt ${#lines[@]} ] && t="${lines[i-off]}"
+    printf '%s   %s\n' "${ring[i]:-                       }" "$t"
+  done
+}
+# Just the ring of the smaller logo.
+ospri_ring() { ospri_colours; _ospri_draw "$OSPRI_LOGO" 23; }
+
+# Logo data, made from the artwork by a script: per row, glyph codes <tab> colour codes.
+# Glyphs: L M S big/medium/small dot, '.' empty. Colours: 1 ink, 2 purple, 3 grey.
+OSPRI_LOGO='............S	0000000000003
+....S.....M	00003000001
+...M....L..M..L...M.........M.M.........M.M.....M.M.M.....M.M.M.M	00020000100100100020000000001010000000001010000010101000001010101
+......M..S....S.M...S...M.M.....M.....M.........M.....M...M.......M...M	00000010010000101000300010100000100000100000000010000010001000000010001
+.S..L.S...........L.....M.........M...M.........M.....M...M.......M...M	03001010000000000010000010000000001000100000000010000010001000000010001
+..M..M..........S.......M.........M.....M.M.M...M.M.M.M...M.M.M.M.....M	00200100000000001000000010000000001000001010100010101010001010101000001
+.......S........M...M...M.........M.........M...M.........M.....M.....M	00000001000000001000200010000000001000000000100010000000001000001000001
+....L...M.S..MS.L...S.....M.M.M.M.....M.M.M.M...M.........M.......M...M	00001000101001101000300000101010100000101010100010000000001000000010001
+....S.....L	00003000001
+......M.......M	000000200000002
+.............S	00000000000003'
 
 # Everything runs inside main, called on the last line, so a half-downloaded file does nothing.
 main() {
@@ -158,8 +161,7 @@ main() {
   note() { printf '  %s%s%s\n' "$d" "$*" "$z"; }
   die()  { printf '  %s✗ %s%s\n' "$r" "$*" "$z" >&2; exit 1; }
 
-  if [ -t 1 ]; then ospri_logo; printf '  %s%sdeveloper tools%s\n' "$b" "$a" "$z"
-  else printf '\nOSPRI  developer tools\n'; fi
+  if [ -t 1 ]; then ospri_logo; else printf '\nOSPRI  developer tools\n'; fi
   note "Gets this machine ready to work on OSPRI code. Safe to run again."
 
   case "$(uname -s)" in Darwin|Linux) ;; *) die "This is for macOS and Linux. On Windows run: irm https://get.ospribrain.com/win | iex";; esac
